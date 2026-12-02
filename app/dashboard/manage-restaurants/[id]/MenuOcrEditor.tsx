@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import ImageLightboxModal from "@/components/ImageLightboxModal";
 import { showToast } from "@/hooks/useToast";
 import {
   MenuItem,
@@ -579,7 +580,7 @@ export default function MenuOcrEditor({
             </div>
           )}
 
-          <div className={showSideBySide && previewImages.length > 0 ? "lg:col-span-7 space-y-3" : "space-y-3"}>
+          <div className={showSideBySide && previewImages.length > 0 ? "lg:col-span-7 space-y-3 lg:max-h-[75vh] lg:overflow-y-auto lg:pr-2" : "space-y-3"}>
         {draftSections.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
             No structured menu items yet. Click <strong>Scan Menu Images</strong> above or add a section manually.
@@ -811,63 +812,14 @@ export default function MenuOcrEditor({
       </div>
 
       {/* Full-size Menu Image Lightbox Modal */}
-      {lightboxOpen && previewImages[activePreviewIdx] && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setLightboxOpen(false)}
-        >
-          <div
-            className="relative max-w-5xl w-full flex flex-col items-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex w-full items-center justify-between text-white">
-              <span className="text-sm font-medium">
-                Menu Image ({activePreviewIdx + 1} / {previewImages.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => setLightboxOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition"
-                title="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="relative flex w-full items-center justify-center">
-              {previewImages.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActivePreviewIdx((activePreviewIdx - 1 + previewImages.length) % previewImages.length)
-                  }
-                  className="absolute left-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
-                  title="Previous"
-                >
-                  <ChevronLeft className="h-6 w-6" />
-                </button>
-              )}
-
-              <img
-                src={previewImages[activePreviewIdx]}
-                alt={`Menu preview ${activePreviewIdx + 1}`}
-                className="max-h-[82vh] max-w-full rounded-xl object-contain bg-black/40 shadow-2xl"
-              />
-
-              {previewImages.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setActivePreviewIdx((activePreviewIdx + 1) % previewImages.length)}
-                  className="absolute right-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
-                  title="Next"
-                >
-                  <ChevronRight className="h-6 w-6" />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <ImageLightboxModal
+        open={lightboxOpen}
+        title="Menu Image"
+        images={previewImages}
+        activeIndex={activePreviewIdx}
+        onChangeIndex={setActivePreviewIdx}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>
   );
 }

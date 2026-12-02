@@ -67,6 +67,7 @@ import DealsSection from "./DealsSection";
 import { XlentPosPanel } from "../_components/XlentPos";
 import MipsCredentialsPanel from "@/components/MipsCredentialsPanel";
 import MerchantBoostsPanel from "@/app/dashboard/cashback-boosts/MerchantBoostsPanel";
+import ImageLightboxModal from "@/components/ImageLightboxModal";
 import MenuOcrEditor from "./MenuOcrEditor";
 
 
@@ -1604,63 +1605,14 @@ function EditableImageSection({
       )}
 
       {/* Full-size View Image Lightbox Modal */}
-      {viewerIndex !== null && allPreviewUrls[viewerIndex] && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setViewerIndex(null)}
-        >
-          <div
-            className="relative max-w-5xl w-full flex flex-col items-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex w-full items-center justify-between text-white">
-              <span className="text-sm font-medium">
-                {title} ({viewerIndex + 1} / {allPreviewUrls.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => setViewerIndex(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition"
-                title="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="relative flex w-full items-center justify-center">
-              {allPreviewUrls.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setViewerIndex((viewerIndex - 1 + allPreviewUrls.length) % allPreviewUrls.length)
-                  }
-                  className="absolute left-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
-                  title="Previous"
-                >
-                  <ChevronLeft className="h-6 w-6" />
-                </button>
-              )}
-
-              <img
-                src={allPreviewUrls[viewerIndex]}
-                alt={`${title} preview ${viewerIndex + 1}`}
-                className="max-h-[82vh] max-w-full rounded-xl object-contain bg-black/40 shadow-2xl"
-              />
-
-              {allPreviewUrls.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setViewerIndex((viewerIndex + 1) % allPreviewUrls.length)}
-                  className="absolute right-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
-                  title="Next"
-                >
-                  <ChevronRight className="h-6 w-6" />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <ImageLightboxModal
+        open={viewerIndex !== null}
+        title={title}
+        images={allPreviewUrls}
+        activeIndex={viewerIndex ?? 0}
+        onChangeIndex={(next) => setViewerIndex(next)}
+        onClose={() => setViewerIndex(null)}
+      />
     </div>
   );
 }
