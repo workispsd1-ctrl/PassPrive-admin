@@ -323,6 +323,47 @@ export const SERVICE_LEVEL_OPTIONS: { value: ServiceLevel; label: string; hint: 
   },
 ];
 
+export type MenuVariant = {
+  id: string;
+  name: string;
+  price: number;
+};
+
+export type MenuSubcategory = {
+  id: string;
+  name: string;
+};
+
+export type MenuItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  variants: MenuVariant[];
+  is_veg: boolean;
+  is_bestseller: boolean;
+  is_available: boolean;
+  subcategory_id: string | null;
+  image_urls: string[];
+};
+
+export type MenuSection = {
+  id: string;
+  name: string;
+  description: string | null;
+  group?: "Kitchen" | "Bar";
+  subcategories: MenuSubcategory[];
+  items: MenuItem[];
+};
+
+export type RestaurantMenuJson = {
+  version: number;
+  updated_at: string;
+  full_menu_image_url: string | null;
+  full_menu_image_urls: string[];
+  sections: MenuSection[];
+};
+
 export type RestaurantFlatRecord = {
   id: string;
   name: string;
@@ -388,6 +429,7 @@ export type RestaurantFlatRecord = {
   food_images: string[];
   ambience_images: string[];
   menu: string[];
+  menu_json: RestaurantMenuJson | null;
   opening_hours: Record<string, DayHours>;
   offers: RestaurantOfferInput[];
   offer: RestaurantOfferInput | null;
@@ -756,6 +798,7 @@ export function normalizeRestaurantRecord({
     food_images: mediaUrls(media, "food"),
     ambience_images: mediaUrls(media, "ambience"),
     menu: mediaUrls(media, "menu"),
+    menu_json: parseMenuJson(restaurant?.menu_json),
     opening_hours: normalizeOpeningHours(openingHours),
     offers: normalizedOffers,
     offer:
@@ -1720,6 +1763,130 @@ export async function updateRestaurantBothDBs(
     .eq("id", restaurantId);
 
   if (error) throw error;
+}
+
+export function parseMenuJson(raw: unknown): RestaurantMenuJson | null {
+  if (!raw) return null;
+  let obj: Record<string, unknown> | null = null;
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  } else if (typeof raw === "object" && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  }
+  if (!obj) return null;
+
+  const rawUrls = Array.isArray(obj.full_menu_image_urls)
+    ? obj.full_menu_image_urls.map((u) => String(u || "").trim()).filter(Boolean)
+    : [];
+  const primaryUrl =
+    typeof obj.full_menu_image_url === "string" && obj.full_menu_image_url.trim()
+      ? obj.full_menu_image_url.trim()
+      : rawUrls[0] || null;
+
+  const rawSections = Array.isArray(obj.sections) ? obj.sections : [];
+  const sections: MenuSection[] = rawSections
+    .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+    .map((s, sIdx) => {
+      const rawSubcats = Array.isArray(s.subcategories) ? s.subcategories : [];
+      const subcategories: MenuSubcategory[] = rawSubcats
+        .filter((sub): sub is Record<string, unknown> => Boolean(sub && typeof sub === "object"))
+        .map((sub, subIdx) => ({
+          id: typeof sub.id === "string" && sub.id ? sub.id : `sub_${sIdx}_${subIdx}`,
+          name: typeof sub.name === "string" ? sub.name : "Subcategory",
+        }));
+
+      const rawItems = Array.isArray(s.items) ? s.items : [];
+      const items: MenuItem[] = rawItems
+        .filter((i): i is Record<string, unknown> => Boolean(i && typeof i === "object"))
+        .map((i, iIdx) => {
+          const variants: MenuVariant[] = (Array.isArray(i.variants) ? i.variants : [])
+            .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === "object"))
+            .map((v, vIdx) => ({
+              id: typeof v.id === "string" && v.id ? v.id : `var_${sIdx}_${iIdx}_${vIdx}`,
+              name: typeof v.name === "string" ? v.name : "Option",
+              price: Number(v.price) || 0,
+            }));
+          const rawPrice = Number(i.price);
+          const price = variants.length
+            ? Math.min(...variants.map((v) => v.price))
+            : Number.isFinite(rawPrice)
+            ? rawPrice
+            : 0;
+          const imageUrls = Array.isArray(i.image_urls)
+            ? i.image_urls.map((u) => String(u || "").trim()).filter(Boolean)
+            : typeof i.image_url === "string" && i.image_url.trim()
+            ? [i.image_url.trim()]
+            : [];
+
+          return {
+            id: typeof i.id === "string" && i.id ? i.id : `itm_${sIdx}_${iIdx}`,
+            name: typeof i.name === "string" ? i.name : "Item",
+            description: typeof i.description === "string" ? i.description : null,
+            price,
+            variants,
+            is_veg: i.is_veg === true,
+            is_bestseller: i.is_bestseller === true,
+            is_available: i.is_available !== false,
+            subcategory_id: typeof i.subcategory_id === "string" && i.subcategory_id ? i.subcategory_id : null,
+            image_urls: imageUrls,
+          };
+        });
+
+      return {
+        id: typeof s.id === "string" && s.id ? s.id : `sec_${sIdx}`,
+        name: typeof s.name === "string" ? s.name : "Section",
+        description: typeof s.description === "string" ? s.description : null,
+        group: s.group === "Bar" ? "Bar" : "Kitchen",
+        subcategories,
+        items,
+      };
+    });
+
+  return {
+    version: 1,
+    updated_at: typeof obj.updated_at === "string" ? obj.updated_at : new Date().toISOString(),
+    full_menu_image_url: primaryUrl,
+    full_menu_image_urls: rawUrls.length ? rawUrls : primaryUrl ? [primaryUrl] : [],
+    sections,
+  };
+}
+
+export async function saveRestaurantMenuJson(
+  restaurantId: string,
+  sections: MenuSection[],
+  menuImageUrls: string[]
+): Promise<RestaurantMenuJson> {
+  const cleanUrls = Array.from(new Set(menuImageUrls.map((u) => String(u || "").trim()).filter(Boolean)));
+  const payload: RestaurantMenuJson = {
+    version: 1,
+    updated_at: new Date().toISOString(),
+    full_menu_image_url: cleanUrls[0] || null,
+    full_menu_image_urls: cleanUrls,
+    sections: sections.map((sec) => ({
+      ...sec,
+      items: sec.items.map((item) => ({
+        ...item,
+        price: item.variants.length
+          ? Math.min(...item.variants.map((v) => Number(v.price) || 0))
+          : Number(item.price) || 0,
+      })),
+    })),
+  };
+
+  const { error } = await supabaseBrowser
+    .from("restaurants")
+    .update({ menu_json: payload })
+    .eq("id", restaurantId);
+
+  if (error) throw error;
+  return payload;
 }
 
 /**

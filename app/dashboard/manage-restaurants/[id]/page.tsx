@@ -9,7 +9,7 @@ import {
   type SetStateAction,
 } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ChevronLeft, X, ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, ChevronDown, ChevronUp, Eye } from "lucide-react";
 import { useSelector } from "react-redux";
 
 import { RootState } from "@/store/store";
@@ -67,6 +67,7 @@ import DealsSection from "./DealsSection";
 import { XlentPosPanel } from "../_components/XlentPos";
 import MipsCredentialsPanel from "@/components/MipsCredentialsPanel";
 import MerchantBoostsPanel from "@/app/dashboard/cashback-boosts/MerchantBoostsPanel";
+import MenuOcrEditor from "./MenuOcrEditor";
 
 
 const inputClass = "border border-gray-300 focus:border-gray-400 focus:ring-0 bg-white";
@@ -1265,6 +1266,18 @@ export default function RestaurantDetailPage() {
         </div>
       </Section>
 
+      <Section title="Menu Items & OCR Verification">
+        <MenuOcrEditor
+          restaurantId={restaurant.id}
+          apiBase={API_BASE}
+          menuImages={restaurant.menu.filter((url) => !menuImagesToDelete.includes(url))}
+          savedMenuJson={restaurant.menu_json}
+          onSaved={(updatedMenuJson) =>
+            setRestaurant((prev) => (prev ? { ...prev, menu_json: updatedMenuJson } : prev))
+          }
+        />
+      </Section>
+
       <Section title="Offers">
         {restaurant.id ? <div className="mb-4"><NfcTagCard kind="restaurant" merchantId={restaurant.id} /></div> : null}
         <OffersEditor
@@ -1423,27 +1436,74 @@ function EditableImageSection({
   coverImage?: string | null;
   onSetCover?: (url: string) => void;
 }) {
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+
+  const allPreviewUrls = useMemo(() => {
+    const existing = images.map((src) => {
+      const replacementFile = galleryToReplace[src];
+      return replacementFile ? URL.createObjectURL(replacementFile) : src;
+    });
+    const added = files.map((file) => URL.createObjectURL(file));
+    return [...existing, ...added];
+  }, [images, galleryToReplace, files]);
+
+  useEffect(() => {
+    if (viewerIndex === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewerIndex(null);
+      if (e.key === "ArrowLeft") {
+        setViewerIndex((prev) =>
+          prev === null ? null : (prev - 1 + allPreviewUrls.length) % allPreviewUrls.length
+        );
+      }
+      if (e.key === "ArrowRight") {
+        setViewerIndex((prev) =>
+          prev === null ? null : (prev + 1) % allPreviewUrls.length
+        );
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [viewerIndex, allPreviewUrls.length]);
+
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-medium text-gray-700">{title}</h3>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {/* Render existing images */}
         {images.map((src: string, i: number) => {
-          const replacementFile = galleryToReplace[src];
-          const displaySrc = replacementFile ? URL.createObjectURL(replacementFile) : src;
+          const displaySrc = allPreviewUrls[i] || src;
           const isCover = !!onSetCover && src === coverImage;
 
           return (
             <div key={src} className={`relative h-32 rounded-xl overflow-hidden border bg-slate-50 shadow-sm group ${isCover ? "ring-2 ring-orange-500" : "border-slate-200"}`}>
               <img src={displaySrc} className="w-full h-full object-cover" alt={`${title} ${i + 1}`} />
-              
+
               {isCover && (
                 <span className="absolute top-2 left-2 bg-orange-500 text-white text-[10px] font-semibold rounded px-1.5 py-0.5">Cover</span>
               )}
 
+              {/* Always-available View Image (Eye) icon */}
+              <button
+                type="button"
+                onClick={() => setViewerIndex(i)}
+                title="View image"
+                className="absolute top-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 shadow-sm transition"
+              >
+                <Eye className="h-3.5 w-3.5" />
+              </button>
+
               {!disabled && (
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex flex-col items-center justify-center gap-1.5 p-2">
                   <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setViewerIndex(i)}
+                      className="bg-white text-slate-800 hover:bg-slate-100 px-2 py-1 rounded-lg text-[10px] font-semibold shadow-sm transition inline-flex items-center gap-1"
+                    >
+                      <Eye className="h-3 w-3" />
+                      View
+                    </button>
                     <label className="cursor-pointer bg-white text-slate-800 hover:bg-slate-100 px-2 py-1 rounded-lg text-[10px] font-semibold shadow-sm transition">
                       Edit
                       <input
@@ -1481,22 +1541,41 @@ function EditableImageSection({
         })}
 
         {/* Render newly added images */}
-        {files.map((file, idx) => (
-          <div key={idx} className="relative h-32 rounded-xl overflow-hidden border border-slate-200 group bg-slate-50 shadow-sm">
-            <img src={URL.createObjectURL(file)} className="w-full h-full object-cover" alt={`New upload ${idx + 1}`} />
-            {!disabled && (
-              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center">
-                <button
-                  type="button"
-                  onClick={() => onRemoveAdded(idx)}
-                  className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-semibold shadow-sm transition"
-                >
-                  Remove
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
+        {files.map((file, idx) => {
+          const previewIdx = images.length + idx;
+          return (
+            <div key={idx} className="relative h-32 rounded-xl overflow-hidden border border-slate-200 group bg-slate-50 shadow-sm">
+              <img src={allPreviewUrls[previewIdx]} className="w-full h-full object-cover" alt={`New upload ${idx + 1}`} />
+              <button
+                type="button"
+                onClick={() => setViewerIndex(previewIdx)}
+                title="View image"
+                className="absolute top-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 shadow-sm transition"
+              >
+                <Eye className="h-3.5 w-3.5" />
+              </button>
+              {!disabled && (
+                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setViewerIndex(previewIdx)}
+                    className="bg-white hover:bg-slate-100 text-slate-800 px-2.5 py-1 rounded-lg text-[11px] font-semibold shadow-sm transition inline-flex items-center gap-1"
+                  >
+                    <Eye className="h-3 w-3" />
+                    View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveAdded(idx)}
+                    className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-semibold shadow-sm transition"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
 
         {/* Render Add Card beside the gallery grid */}
         {!disabled && (
@@ -1522,6 +1601,65 @@ function EditableImageSection({
 
       {images.length === 0 && files.length === 0 && disabled && (
         <p className="text-sm text-slate-400 italic">No images uploaded.</p>
+      )}
+
+      {/* Full-size View Image Lightbox Modal */}
+      {viewerIndex !== null && allPreviewUrls[viewerIndex] && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setViewerIndex(null)}
+        >
+          <div
+            className="relative max-w-5xl w-full flex flex-col items-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex w-full items-center justify-between text-white">
+              <span className="text-sm font-medium">
+                {title} ({viewerIndex + 1} / {allPreviewUrls.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewerIndex(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition"
+                title="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="relative flex w-full items-center justify-center">
+              {allPreviewUrls.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setViewerIndex((viewerIndex - 1 + allPreviewUrls.length) % allPreviewUrls.length)
+                  }
+                  className="absolute left-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
+                  title="Previous"
+                >
+                  <ChevronLeft className="h-6 w-6" />
+                </button>
+              )}
+
+              <img
+                src={allPreviewUrls[viewerIndex]}
+                alt={`${title} preview ${viewerIndex + 1}`}
+                className="max-h-[82vh] max-w-full rounded-xl object-contain bg-black/40 shadow-2xl"
+              />
+
+              {allPreviewUrls.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setViewerIndex((viewerIndex + 1) % allPreviewUrls.length)}
+                  className="absolute right-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
+                  title="Next"
+                >
+                  <ChevronRight className="h-6 w-6" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
