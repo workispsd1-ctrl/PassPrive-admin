@@ -351,7 +351,7 @@ export type MenuSection = {
   id: string;
   name: string;
   description: string | null;
-  group?: "Kitchen" | "Bar";
+  group?: "Kitchen" | "Drink" | "Bar";
   subcategories: MenuSubcategory[];
   items: MenuItem[];
 };
@@ -1843,7 +1843,7 @@ export function parseMenuJson(raw: unknown): RestaurantMenuJson | null {
         id: typeof s.id === "string" && s.id ? s.id : `sec_${sIdx}`,
         name: typeof s.name === "string" ? s.name : "Section",
         description: typeof s.description === "string" ? s.description : null,
-        group: s.group === "Bar" ? "Bar" : "Kitchen",
+        group: s.group === "Bar" ? "Bar" : s.group === "Drink" ? "Drink" : "Kitchen",
         subcategories,
         items,
       };

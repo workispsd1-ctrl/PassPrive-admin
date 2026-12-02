@@ -72,11 +72,26 @@ function mergeMenuSections(existing: MenuSection[], incoming: MenuSection[]): Me
       (x) => norm(x.name) === norm(sec.name) && (x.group || "Kitchen") === (sec.group || "Kitchen")
     );
     if (match) {
-      const existingNames = new Set(match.items.map((i) => norm(i.name)));
+      const subIdRemap = new Map<string, string>();
+      const existingSubByName = new Map(match.subcategories.map((sub) => [norm(sub.name), sub]));
+      for (const sub of sec.subcategories || []) {
+        const found = existingSubByName.get(norm(sub.name));
+        if (found) {
+          subIdRemap.set(sub.id, found.id);
+        } else {
+          match.subcategories.push(sub);
+          existingSubByName.set(norm(sub.name), sub);
+          subIdRemap.set(sub.id, sub.id);
+        }
+      }
+
+      const existingKeys = new Set(match.items.map((i) => `${norm(i.name)}|${i.subcategory_id || ""}`));
       for (const item of sec.items) {
-        if (!existingNames.has(norm(item.name))) {
-          match.items.push(item);
-          existingNames.add(norm(item.name));
+        const mappedSubId = item.subcategory_id ? subIdRemap.get(item.subcategory_id) || item.subcategory_id : null;
+        const key = `${norm(item.name)}|${mappedSubId || ""}`;
+        if (!existingKeys.has(key)) {
+          match.items.push({ ...item, subcategory_id: mappedSubId });
+          existingKeys.add(key);
         }
       }
     } else {
@@ -353,6 +368,48 @@ export default function MenuOcrEditor({
     updateItem(secIdx, itemIdx, { variants: current.filter((_, vi) => vi !== varIdx) });
   };
 
+  const addSubcategory = (secIdx: number) => {
+    const name = window.prompt("New subsection name (e.g. EXTRAS, COFFEE LOVERS - HOT):");
+    if (!name || !name.trim()) return;
+    const newSub = { id: makeId("sub"), name: name.trim() };
+    setDraftSections((prev) =>
+      prev.map((s, i) =>
+        i === secIdx ? { ...s, subcategories: [...(s.subcategories || []), newSub] } : s
+      )
+    );
+  };
+
+  const renameSubcategory = (secIdx: number, subId: string, nextName: string) => {
+    setDraftSections((prev) =>
+      prev.map((s, i) =>
+        i === secIdx
+          ? {
+              ...s,
+              subcategories: (s.subcategories || []).map((sub) =>
+                sub.id === subId ? { ...sub, name: nextName } : sub
+              ),
+            }
+          : s
+      )
+    );
+  };
+
+  const removeSubcategory = (secIdx: number, subId: string) => {
+    setDraftSections((prev) =>
+      prev.map((s, i) =>
+        i === secIdx
+          ? {
+              ...s,
+              subcategories: (s.subcategories || []).filter((sub) => sub.id !== subId),
+              items: s.items.map((it) =>
+                it.subcategory_id === subId ? { ...it, subcategory_id: null } : it
+              ),
+            }
+          : s
+      )
+    );
+  };
+
   return (
     <div className="space-y-4">
       {/* OCR Action Bar */}
@@ -598,15 +655,28 @@ export default function MenuOcrEditor({
                   />
                   <select
                     value={sec.group || "Kitchen"}
-                    onChange={(e) => updateSection(secIdx, { group: e.target.value as "Kitchen" | "Bar" })}
+                    onChange={(e) =>
+                      updateSection(secIdx, { group: e.target.value as "Kitchen" | "Drink" | "Bar" })
+                    }
                     className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700"
                   >
-                    <option value="Kitchen">Kitchen</option>
-                    <option value="Bar">Bar</option>
+                    <option value="Kitchen">Kitchen (Food)</option>
+                    <option value="Drink">Drink (Non-Alcoholic)</option>
+                    <option value="Bar">Bar (Alcoholic)</option>
                   </select>
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addSubcategory(secIdx)}
+                    className="h-7 gap-1 text-xs"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Subsection
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -628,6 +698,32 @@ export default function MenuOcrEditor({
                   </Button>
                 </div>
               </div>
+
+              {(sec.subcategories || []).length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/50 px-4 py-2">
+                  <span className="text-[11px] font-medium text-slate-500 mr-1">Subsections:</span>
+                  {sec.subcategories.map((sub) => (
+                    <div
+                      key={sub.id}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px]"
+                    >
+                      <input
+                        value={sub.name}
+                        onChange={(e) => renameSubcategory(secIdx, sub.id, e.target.value)}
+                        className="w-28 bg-transparent font-medium text-slate-700 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeSubcategory(secIdx, sub.id)}
+                        className="text-slate-400 hover:text-red-600"
+                        title="Remove subsection (items move to general)"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="divide-y divide-slate-100">
                 {sec.items.map((item, itemIdx) => (
@@ -710,14 +806,34 @@ export default function MenuOcrEditor({
                       </div>
                     </div>
 
-                    <Input
-                      value={item.description || ""}
-                      onChange={(e) =>
-                        updateItem(secIdx, itemIdx, { description: e.target.value || null })
-                      }
-                      placeholder="Optional description"
-                      className="h-7 text-xs text-slate-600 bg-slate-50/50"
-                    />
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <Input
+                        value={item.description || ""}
+                        onChange={(e) =>
+                          updateItem(secIdx, itemIdx, { description: e.target.value || null })
+                        }
+                        placeholder="Optional description"
+                        className="h-7 text-xs text-slate-600 bg-slate-50/50 flex-1"
+                      />
+                      {(sec.subcategories || []).length > 0 && (
+                        <select
+                          value={item.subcategory_id || ""}
+                          onChange={(e) =>
+                            updateItem(secIdx, itemIdx, {
+                              subcategory_id: e.target.value || null,
+                            })
+                          }
+                          className="h-7 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs text-slate-700 sm:w-48"
+                        >
+                          <option value="">General (No subsection)</option>
+                          {sec.subcategories.map((sub) => (
+                            <option key={sub.id} value={sub.id}>
+                              {sub.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
 
                     {item.variants.length > 0 && (
                       <div className="flex flex-wrap gap-2 pl-2 pt-1">
