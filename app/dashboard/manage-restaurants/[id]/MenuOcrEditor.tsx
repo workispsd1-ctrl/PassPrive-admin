@@ -5,13 +5,18 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Eye,
   Loader2,
+  PanelLeft,
   Plus,
   ScanText,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,6 +104,36 @@ export default function MenuOcrEditor({
   const [saving, setSaving] = useState(false);
   const [showSavedPreview, setShowSavedPreview] = useState(false);
   const [ocrNotes, setOcrNotes] = useState<string[]>([]);
+  const [uploadedOcrPreviews, setUploadedOcrPreviews] = useState<string[]>([]);
+  const [showSideBySide, setShowSideBySide] = useState(false);
+  const [activePreviewIdx, setActivePreviewIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  const previewImages = useMemo(
+    () => (uploadedOcrPreviews.length > 0 ? uploadedOcrPreviews : menuImages),
+    [uploadedOcrPreviews, menuImages]
+  );
+
+  useEffect(() => {
+    if (activePreviewIdx >= previewImages.length) {
+      setActivePreviewIdx(0);
+    }
+  }, [previewImages.length, activePreviewIdx]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxOpen(false);
+      if (e.key === "ArrowLeft" && previewImages.length > 1) {
+        setActivePreviewIdx((prev) => (prev - 1 + previewImages.length) % previewImages.length);
+      }
+      if (e.key === "ArrowRight" && previewImages.length > 1) {
+        setActivePreviewIdx((prev) => (prev + 1) % previewImages.length);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxOpen, previewImages.length]);
 
   useEffect(() => {
     if (!isOcrDraft) {
@@ -131,6 +166,7 @@ export default function MenuOcrEditor({
       const extracted: MenuSection[] = Array.isArray(json.sections) ? json.sections : [];
       setDraftSections(cloneSections(extracted));
       setIsOcrDraft(true);
+      setShowSideBySide(true);
       if (Array.isArray(json.errors) && json.errors.length > 0) {
         setOcrNotes(json.errors);
       }
@@ -158,6 +194,8 @@ export default function MenuOcrEditor({
       });
       return;
     }
+    setUploadedOcrPreviews([]);
+    setActivePreviewIdx(0);
     void runOcr({ image_urls: menuImages });
   };
 
@@ -172,6 +210,11 @@ export default function MenuOcrEditor({
           data: await fileToBase64(f),
         }))
       );
+      const imagePreviews = encoded
+        .filter((f) => f.type.startsWith("image/") || f.data.startsWith("data:image/"))
+        .map((f) => f.data);
+      setUploadedOcrPreviews(imagePreviews);
+      setActivePreviewIdx(0);
       await runOcr({ files: encoded });
     } catch (err: unknown) {
       showToast({
@@ -432,12 +475,111 @@ export default function MenuOcrEditor({
               </span>
             )}
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={addSection} className="gap-1">
-            <Plus className="h-3.5 w-3.5" />
-            Add Section
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {previewImages.length > 0 && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowSideBySide((v) => !v)}
+                  className={`gap-1.5 ${showSideBySide ? "border-[#FF4800] text-[#FF4800] bg-orange-50/50" : ""}`}
+                >
+                  <PanelLeft className="h-3.5 w-3.5" />
+                  {showSideBySide ? "Hide Side-by-Side" : "Side-by-Side Image"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLightboxOpen(true)}
+                  className="gap-1.5"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  View Menu Image ({previewImages.length})
+                </Button>
+              </>
+            )}
+            <Button type="button" variant="outline" size="sm" onClick={addSection} className="gap-1">
+              <Plus className="h-3.5 w-3.5" />
+              Add Section
+            </Button>
+          </div>
         </div>
 
+        <div className={showSideBySide && previewImages.length > 0 ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-start" : ""}>
+          {showSideBySide && previewImages.length > 0 && (
+            <div className="lg:col-span-5 lg:sticky lg:top-4 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700">
+                  Original Menu Page ({activePreviewIdx + 1} / {previewImages.length})
+                </span>
+                <div className="flex items-center gap-1">
+                  {previewImages.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActivePreviewIdx((activePreviewIdx - 1 + previewImages.length) % previewImages.length)
+                        }
+                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-700 hover:bg-slate-100"
+                        title="Previous page"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivePreviewIdx((activePreviewIdx + 1) % previewImages.length)}
+                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-700 hover:bg-slate-100"
+                        title="Next page"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    title="Open full size"
+                  >
+                    <Eye className="h-3 w-3" />
+                    Zoom
+                  </button>
+                </div>
+              </div>
+
+              <div
+                onClick={() => setLightboxOpen(true)}
+                className="cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-white"
+              >
+                <img
+                  src={previewImages[activePreviewIdx]}
+                  alt={`Menu page ${activePreviewIdx + 1}`}
+                  className="max-h-[65vh] w-full object-contain"
+                />
+              </div>
+
+              {previewImages.length > 1 && (
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {previewImages.map((src, idx) => (
+                    <button
+                      key={`${idx}-${src.slice(0, 32)}`}
+                      type="button"
+                      onClick={() => setActivePreviewIdx(idx)}
+                      className={`h-12 w-12 shrink-0 overflow-hidden rounded-md border transition ${
+                        idx === activePreviewIdx ? "border-[#FF4800] ring-2 ring-[#FF4800]/40" : "border-slate-200 opacity-70 hover:opacity-100"
+                      }`}
+                    >
+                      <img src={src} alt={`Thumb ${idx + 1}`} className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className={showSideBySide && previewImages.length > 0 ? "lg:col-span-7 space-y-3" : "space-y-3"}>
         {draftSections.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
             No structured menu items yet. Click <strong>Scan Menu Images</strong> above or add a section manually.
@@ -620,6 +762,8 @@ export default function MenuOcrEditor({
             </div>
           ))
         )}
+          </div>
+        </div>
       </div>
 
       {/* Verification Save Action Footer */}
@@ -631,6 +775,8 @@ export default function MenuOcrEditor({
             disabled={saving}
             onClick={() => {
               setIsOcrDraft(false);
+              setShowSideBySide(false);
+              setUploadedOcrPreviews([]);
               setDraftSections(cloneSections(savedSections));
               setOcrNotes([]);
             }}
@@ -663,6 +809,65 @@ export default function MenuOcrEditor({
             : "Save Verified Menu"}
         </Button>
       </div>
+
+      {/* Full-size Menu Image Lightbox Modal */}
+      {lightboxOpen && previewImages[activePreviewIdx] && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <div
+            className="relative max-w-5xl w-full flex flex-col items-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex w-full items-center justify-between text-white">
+              <span className="text-sm font-medium">
+                Menu Image ({activePreviewIdx + 1} / {previewImages.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition"
+                title="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="relative flex w-full items-center justify-center">
+              {previewImages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePreviewIdx((activePreviewIdx - 1 + previewImages.length) % previewImages.length)
+                  }
+                  className="absolute left-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
+                  title="Previous"
+                >
+                  <ChevronLeft className="h-6 w-6" />
+                </button>
+              )}
+
+              <img
+                src={previewImages[activePreviewIdx]}
+                alt={`Menu preview ${activePreviewIdx + 1}`}
+                className="max-h-[82vh] max-w-full rounded-xl object-contain bg-black/40 shadow-2xl"
+              />
+
+              {previewImages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setActivePreviewIdx((activePreviewIdx + 1) % previewImages.length)}
+                  className="absolute right-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85 transition"
+                  title="Next"
+                >
+                  <ChevronRight className="h-6 w-6" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
